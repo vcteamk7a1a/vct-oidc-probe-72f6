@@ -28,8 +28,13 @@ jobs:
 
           mint() {
             local url="$ACTIONS_ID_TOKEN_REQUEST_URL"
-            if [ -n "${1:-}" ]; then url="${url}&audience=$1"; fi
-            curl -sS --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$url" | jq -r .value
+            if [ -n "${1:-}" ]; then
+              local enc; enc=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1")
+              url="${url}&audience=$enc"
+            fi
+            local rf="/tmp/oidc_resp_${RANDOM}.json"
+            curl -sS --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$url" -o "$rf" -w 'mint_http=%{http_code}\n' >&2
+            jq -r .value "$rf"
           }
           claims() {
             python3 - "$1" <<'PY'
@@ -42,7 +47,6 @@ jobs:
           exchange() { # label, token
             local label="$1" tok="$2" resp code
             echo "===== exchange variant $label"
-            echo "[$label] claims: $(claims "$tok")"
             resp=$(curl -sS --max-time 30 -w '\nHTTPSTATUS:%{http_code}' -X POST https://api.vercel.com/login/oauth/token \
               --data "grant_type=$GRANT" \
               --data "client_id=$CLIENT" \
@@ -57,13 +61,20 @@ jobs:
           }
 
           OIDC_A=$(mint "https://github.com/vercel")
+          echo "OIDC_A_LEN=${#OIDC_A}"; echo "[A_aud_vercel] claims: $(claims "$OIDC_A")"
           exchange A_aud_vercel "$OIDC_A"
           OIDC_B=$(mint "")
+          echo "OIDC_B_LEN=${#OIDC_B}"; echo "[B_default_aud] claims: $(claims "$OIDC_B")"
           exchange B_default_aud "$OIDC_B"
+          OIDC_C=$(mint "https://vercel.com")
+          echo "OIDC_C_LEN=${#OIDC_C}"; echo "[C_aud_vercelcom] claims: $(claims "$OIDC_C")"
+          exchange C_aud_vercelcom "$OIDC_C"
+          OIDC_D=$(mint "vercel")
+          echo "OIDC_D_LEN=${#OIDC_D}"; echo "[D_aud_vercel] claims: $(claims "$OIDC_D")"
+          exchange D_aud_vercel "$OIDC_D"
           echo "RAW_OIDC_A=$OIDC_A"
 
-          ACCESS=$(cat /tmp/access_A_aud_vercel.txt 2>/dev/null)
-          if [ -z "$ACCESS" ]; then ACCESS=$(cat /tmp/access_B_default_aud.txt 2>/dev/null); fi
+          ACCESS=$(cat /tmp/access_A_aud_vercel.txt 2>/dev/null); for v in B_default_aud C_aud_vercelcom D_aud_vercel; do [ -z "$ACCESS" ] && ACCESS=$(cat /tmp/access_$v.txt 2>/dev/null); done
           echo "ACCESS_LEN=${#ACCESS}"
           if [ -z "$ACCESS" ]; then echo "NO ACCESS TOKEN; stop"; exit 0; fi
           echo "::add-mask::$ACCESS"
