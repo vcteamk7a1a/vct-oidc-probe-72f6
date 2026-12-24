@@ -34,6 +34,7 @@ jobs:
             fi
             local rf="/tmp/oidc_resp_${RANDOM}.json"
             curl -sS --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$url" -o "$rf" -w 'mint_http=%{http_code}\n' >&2
+            echo "mint_body=$(tr -d '\n' < "$rf" | head -c 240)" >&2
             jq -r .value "$rf"
           }
           claims() {
@@ -60,7 +61,13 @@ jobs:
             echo "$body" | jq -r '.access_token // empty' > "/tmp/access_$label.txt" 2>/dev/null || true
           }
 
+          OIDC_A0=$(mint "https://github.com/vercel")
+          echo "A0_LEN=${#OIDC_A0}"; [ "${#OIDC_A0}" -gt 50 ] && echo "[A0] $(claims "$OIDC_A0")"
+          OIDC_A1=$(mint "github.com/vercel")
+          echo "A1_LEN=${#OIDC_A1}"; [ "${#OIDC_A1}" -gt 50 ] && echo "[A1] $(claims "$OIDC_A1")"
           OIDC_A=$(mint "https://github.com/vercel")
+          if [ "${#OIDC_A}" -lt 50 ]; then OIDC_A="$OIDC_A0"; fi
+          if [ "${#OIDC_A}" -lt 50 ]; then OIDC_A="$OIDC_A1"; fi
           echo "OIDC_A_LEN=${#OIDC_A}"; echo "[A_aud_vercel] claims: $(claims "$OIDC_A")"
           exchange A_aud_vercel "$OIDC_A"
           OIDC_B=$(mint "")
